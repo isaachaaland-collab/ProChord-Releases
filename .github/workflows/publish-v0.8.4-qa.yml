@@ -1,0 +1,48 @@
+name: Publish signed ProChord v0.8.4 QA prerelease
+on:
+  push:
+    branches:
+      - 'qa-publish/v0.8.4'
+permissions:
+  contents: write
+concurrency:
+  group: prochord-qa-v0-8-4-publication
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'isaachaaland-collab/ProChord-Releases' && github.ref == 'refs/heads/qa-publish/v0.8.4'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_REPO: 'isaachaaland-collab/ProChord-Releases'
+      RELEASE_TAG: 'qa-v0.8.4'
+      RELEASE_TARGET: '16eb38875c3ed1eec825e85a2c93f131fdccbc26'
+    steps:
+      - name: Verify ZIPs, then publish the isolated test release
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          while read -r filename parts; do
+            : > "$filename"
+            for part in $parts; do
+              gh api -H 'Accept: application/vnd.github.raw+json' "repos/$RELEASE_REPO/git/blobs/$part" >> "$filename"
+            done
+          done <<'PARTS'
+          ProChord-0.8.4-SIGNED-NOTARIZED-TEST-ONLY.zip 91c94aad916c05a7f179f6e1426cdf89288a10ce 860b6db27326a6aeb26e9f44de93d239b87e399a 555a11533a07cc4cf79a1fb0f05523031f30bde9 fab50b7145c2779813273ad5cb064f1a68e3d2bd e14996093e7feb0aebc97eedb82c05ff9d0ec046 1c0291566667b8a163355c02c55846a9a983db81 947f97fa68e2aeef09d56384f442579ded38414a
+          ProChordReceiver-0.8.4-SIGNED-NOTARIZED-TEST-ONLY.zip 372ac74a3624f197bbb2a6066caeba2fb909d1e8 0a5de3d1d518ae5d6e2acb2a94997c57eaff4f9a f757d70e756f2d749909da202ed24e7655cf3eaa e2e8def3af2790299c393a36d3867d3c2ff5df21 a7d83ff07359db2a24f9cb625fb5cbd4fe6b8768 2bed42c27b964210a25c0b56e24d01c17719ffd5 eb2aa5cc878ef4e720c9df71a06e0fff999a43f4
+          PARTS
+          cat > SHA256SUMS.txt <<'CHECKSUMS'
+          e15ce33b3195a0158609cd44cc06805807caa7cd9796567791b7203278ee6c5f  ProChord-0.8.4-SIGNED-NOTARIZED-TEST-ONLY.zip
+          c40360dd9f85342a6443e5c52fccba4763a8935654c1b193f816086690833084  ProChordReceiver-0.8.4-SIGNED-NOTARIZED-TEST-ONLY.zip
+          CHECKSUMS
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$RELEASE_TAG" --repo "$RELEASE_REPO" --target "$RELEASE_TARGET" \
+            --draft --prerelease --latest=false --title "ProChord v0.8.4 QA" \
+            --notes "Signed and notarized macOS test packages for the isolated QA update channel. Update Receiver first. Includes separate chart saves with backups, Edit words, and wider preparation drawers." \
+            'ProChord-0.8.4-SIGNED-NOTARIZED-TEST-ONLY.zip' 'ProChordReceiver-0.8.4-SIGNED-NOTARIZED-TEST-ONLY.zip'
+          gh release view "$RELEASE_TAG" --repo "$RELEASE_REPO" --json assets --jq '.assets | map(.name) | sort | .[]' > actual-assets.txt
+          printf '%s\n' 'ProChord-0.8.4-SIGNED-NOTARIZED-TEST-ONLY.zip' 'ProChordReceiver-0.8.4-SIGNED-NOTARIZED-TEST-ONLY.zip' > expected-assets.txt
+          diff -u expected-assets.txt actual-assets.txt
+          gh release edit "$RELEASE_TAG" --repo "$RELEASE_REPO" --draft=false --prerelease --latest=false
